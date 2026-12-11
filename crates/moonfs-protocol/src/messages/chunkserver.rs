@@ -1,9 +1,16 @@
+use serde::{Deserialize, Serialize};
 
-enum ChunkserverRequest {
-
+#[derive(Serialize, Deserialize)]
+pub enum ChunkserverRequest {
+    WriteChunk{
+        id: usize,
+        data: Vec<u8>
+    },
+    DeleteChunk(usize),
+    GetChunk(usize),
 }
 
-enum ChunkserverResponse {
-
+pub enum ChunkserverResponse {
+    GetChunk(Vec<u8>),
 }
 
