@@ -10,8 +10,6 @@ fn send_frame(tcp_stream: &mut TcpStream, payload: &[u8]) -> std::io::Result<()>
     Ok(())
 }
 
-const MAGIC_BYTES: u16 = 0xBEEF;
-
 #[derive(Serialize, Deserialize)]
 pub struct Header {
     magic: u16,
@@ -29,17 +27,28 @@ fn comnpute_checksum(payload: &[u8]) -> u32 {
     hasher.finalize()
 }
 
+pub enum HeaderError {
+    InvalidMagic(u16),
+}
+
 impl Header {
+    const MAGIC_BYTES: u16 = 0xFEED;
+
     pub fn new(payload: &[u8]) -> Self {
         Self {
-            magic: MAGIC_BYTES,
+            magic: Self::MAGIC_BYTES,
             payload_size: payload.len() as u64,
             checksum: comnpute_checksum(payload),
         }
     }
 
+    const fn create_dummy() -> Self {
+        Self { magic: 0, payload_size: 0, checksum: 0 }
+    }
+
+    // Fixed byte length
     pub const BYTE_LEN: usize = {
-        let dummy = Self { magic: 0, payload_size: 0, checksum: 0 };
+        let dummy = Self::create_dummy();
         size_of_field(&dummy.magic)
             + size_of_field(&dummy.payload_size)
             + size_of_field(&dummy.checksum)
@@ -66,6 +75,32 @@ impl Header {
         debug_assert_eq!(offset, Self::BYTE_LEN);
 
         buf
+    }
+
+    pub fn from_bytes(bytes: &[u8; Self::BYTE_LEN]) -> Result<Self, HeaderError> {
+        let mut rest = &bytes[..];
+
+        let mut next_bytes = |len: usize| {
+            let (head, tail) = rest.split_at(len);
+            rest = tail;
+            head
+        };
+
+        let magic = u16::from_be_bytes(next_bytes(size_of::<u16>()).try_into().unwrap());
+        if magic != Self::MAGIC_BYTES {
+            return Err(HeaderError::InvalidMagic(magic));
+        }
+
+        let payload_size = u64::from_be_bytes(next_bytes(size_of::<u64>()).try_into().unwrap());
+        let checksum = u32::from_be_bytes(next_bytes(size_of::<u32>()).try_into().unwrap());
+
+        debug_assert!(rest.is_empty());
+
+        Ok(Self {
+            magic,
+            payload_size,
+            checksum,
+        })
     }
 
 }
