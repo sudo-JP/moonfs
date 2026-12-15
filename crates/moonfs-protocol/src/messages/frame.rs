@@ -1,14 +1,9 @@
-use std::{io::Write, net::TcpStream};
+use thiserror::Error;
+use tokio::{io::{AsyncReadExt, AsyncWriteExt}, net::TcpStream};
 use std::mem::size_of;
 
 use crc32fast::Hasher;
 use serde::{Deserialize, Serialize};
-
-fn send_frame(tcp_stream: &mut TcpStream, payload: &[u8]) -> std::io::Result<()> {
-    tcp_stream.write_all(payload)?;
-    tcp_stream.flush()?;
-    Ok(())
-}
 
 #[derive(Serialize, Deserialize)]
 pub struct Header {
@@ -28,7 +23,7 @@ fn comnpute_checksum(payload: &[u8]) -> u32 {
 }
 
 pub enum HeaderError {
-    InvalidMagic(u16),
+    InvalidMagic { found: u16 },
 }
 
 impl Header {
@@ -88,7 +83,7 @@ impl Header {
 
         let magic = u16::from_be_bytes(next_bytes(size_of::<u16>()).try_into().unwrap());
         if magic != Self::MAGIC_BYTES {
-            return Err(HeaderError::InvalidMagic(magic));
+            return Err(HeaderError::InvalidMagic { found: magic });
         }
 
         let payload_size = u64::from_be_bytes(next_bytes(size_of::<u64>()).try_into().unwrap());
@@ -104,3 +99,44 @@ impl Header {
     }
 
 }
+
+#[derive(Error, Debug)]
+pub enum FrameError {
+    #[error("failed to read from stream")]
+    Io(#[from] std::io::Error),
+
+    #[error("not matching magic")]
+    InvalidMagic { found: u16 },
+
+    #[error("not matching checksum")]
+    InvalidChecksum { expected: u32, found: u32 },
+}
+
+async fn send_frame(stream: &mut TcpStream, payload: &[u8]) -> Result<(), FrameError> {
+    stream.write_all(payload).await?;
+    stream.flush().await?;
+    Ok(())
+}
+
+
+async fn receive_frame(stream: &mut TcpStream) -> Result<Vec<u8>, FrameError> {
+    let mut header_buf = [0u8; Header::BYTE_LEN];
+    stream.read_exact(&mut header_buf).await?;
+    
+    let header = Header::from_bytes(&header_buf)
+        .map_err(|e| match e {
+            HeaderError::InvalidMagic { found } => FrameError::InvalidMagic { found }
+        })?;
+
+
+    // Verify checksum
+    let mut payload_buf = vec![0u8; header.payload_size as usize];
+    stream.read_exact(&mut payload_buf).await?;
+
+    let payload_checksum = comnpute_checksum(&payload_buf);
+    if payload_checksum != header.checksum {
+        return Err(FrameError::InvalidChecksum { expected: header.checksum, found: payload_checksum });
+    }
+    Ok(payload_buf)
+}
+
