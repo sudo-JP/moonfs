@@ -13,8 +13,8 @@ impl Default for NamespaceNode {
     }
 }
 
-#[derive(Default)]
 pub struct Master {
+    address: IpAddr,
     namespace_node: NamespaceNode,
     chunkservers_addr: Vec<IpAddr>,
     current_chunk: usize,
@@ -27,8 +27,9 @@ pub enum MasterOperationError {
 }
 
 impl Master {
-    pub fn new(chunkservers_addr: Vec<IpAddr>) -> Self {
+    pub fn new(master_addr: IpAddr, chunkservers_addr: Vec<IpAddr>) -> Self {
         Self {
+            address: master_addr,
             namespace_node: NamespaceNode::default(),
             chunkservers_addr,
             current_chunk: 0,
@@ -40,6 +41,10 @@ impl Master {
         self.chunkservers_addr.len() - 1
     }
 
+    pub fn get_address(&self) -> IpAddr {
+        self.address
+    }
+
     fn round_robin_next(&mut self) -> usize {
         let idx = self.current_chunk;
         self.current_chunk = (idx + 1) % self.chunkservers_addr.len();
@@ -47,7 +52,7 @@ impl Master {
     }
 
     fn upload_to_chunk(&mut self, file_size: usize) -> Result<Vec<[usize; 3]>, MasterOperationError> {
-        if (self.chunkservers_addr.len() < 3) {
+        if self.chunkservers_addr.len() < 3 {
             return Err(MasterOperationError::NotEnoughChunkservers);
         }
         let chunk_count = file_size.div_ceil(CHUNK_SIZE);
@@ -94,7 +99,7 @@ impl Master {
         Ok(chunk_parititons)
     }
 
-    pub fn lookup(&self, path: &Path, chunk_idx: usize) -> Result<[usize; 3], MasterOperationError> {
+    pub fn lookup(&self, path: &Path, chunk_idx: usize) -> Result<[IpAddr; 3], MasterOperationError> {
         let path_iter = path.iter()
             .filter_map(|os_str| os_str.to_str());
 
@@ -119,7 +124,10 @@ impl Master {
         if let None = chunkservers.get(chunk_idx) {
             Err(MasterOperationError::InvalidChunk)
         } else {
-            Ok(chunkservers[chunk_idx].clone())
+            let chunkservers_addr: [IpAddr; 3] = chunkservers[chunk_idx]
+                .map(|i| self.chunkservers_addr[i].clone());
+
+            Ok(chunkservers_addr)
         }
     }
 }

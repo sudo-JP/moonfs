@@ -10,6 +10,7 @@ pub enum ChunkserverRequest {
     GetChunk(usize),
 }
 
+#[derive(Serialize, Deserialize)]
 pub enum ChunkserverResponse {
     GetChunk(Vec<u8>),
 }

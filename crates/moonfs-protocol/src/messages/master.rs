@@ -7,12 +7,14 @@ pub enum MasterRequest {
     GetChunkLocations(PathBuf, usize),
 }
 
+#[derive(Serialize, Deserialize)]
 pub enum MasterError {
     MissingChunkserver, 
     PathNotFound,
     InvalidChunkIndex,
 }
 
+#[derive(Serialize, Deserialize)]
 pub enum MasterResponse {
     ChunkLocations(Result<Vec<[IpAddr; 3]>, MasterError>)
 }

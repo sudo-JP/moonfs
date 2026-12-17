@@ -6,7 +6,7 @@ use crc32fast::Hasher;
 use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
-pub struct Header {
+struct Header {
     magic: u16,
     payload_size: u64,
     checksum: u32, 
@@ -22,14 +22,14 @@ fn comnpute_checksum(payload: &[u8]) -> u32 {
     hasher.finalize()
 }
 
-pub enum HeaderError {
+enum HeaderError {
     InvalidMagic { found: u16 },
 }
 
 impl Header {
     const MAGIC_BYTES: u16 = 0xFEED;
 
-    pub fn new(payload: &[u8]) -> Self {
+    fn new(payload: &[u8]) -> Self {
         Self {
             magic: Self::MAGIC_BYTES,
             payload_size: payload.len() as u64,
@@ -42,14 +42,14 @@ impl Header {
     }
 
     // Fixed byte length
-    pub const BYTE_LEN: usize = {
+    const BYTE_LEN: usize = {
         let dummy = Self::create_dummy();
         size_of_field(&dummy.magic)
             + size_of_field(&dummy.payload_size)
             + size_of_field(&dummy.checksum)
     };
 
-    pub fn to_bytes(&self) -> [u8; Self::BYTE_LEN] {
+    fn to_bytes(&self) -> [u8; Self::BYTE_LEN] {
         let mut buf = [0u8; Self::BYTE_LEN];
         let mut offset = 0;
 
@@ -72,7 +72,7 @@ impl Header {
         buf
     }
 
-    pub fn from_bytes(bytes: &[u8; Self::BYTE_LEN]) -> Result<Self, HeaderError> {
+    fn from_bytes(bytes: &[u8; Self::BYTE_LEN]) -> Result<Self, HeaderError> {
         let mut rest = &bytes[..];
 
         let mut next_bytes = |len: usize| {
@@ -112,14 +112,16 @@ pub enum FrameError {
     InvalidChecksum { expected: u32, found: u32 },
 }
 
-async fn send_frame(stream: &mut TcpStream, payload: &[u8]) -> Result<(), FrameError> {
+pub async fn send_frame(stream: &mut TcpStream, payload: &[u8]) -> Result<(), FrameError> {
+    let header = Header::new(payload);
+    stream.write_all(&header.to_bytes()).await?;
     stream.write_all(payload).await?;
     stream.flush().await?;
     Ok(())
 }
 
 
-async fn receive_frame(stream: &mut TcpStream) -> Result<Vec<u8>, FrameError> {
+pub async fn receive_frame(stream: &mut TcpStream) -> Result<Vec<u8>, FrameError> {
     let mut header_buf = [0u8; Header::BYTE_LEN];
     stream.read_exact(&mut header_buf).await?;
     
@@ -138,5 +140,30 @@ async fn receive_frame(stream: &mut TcpStream) -> Result<Vec<u8>, FrameError> {
         return Err(FrameError::InvalidChecksum { expected: header.checksum, found: payload_checksum });
     }
     Ok(payload_buf)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use tokio::net::TcpListener;
+
+    #[tokio::test]
+    async fn one_byte_round_trip() {
+        let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let addr = listener.local_addr().unwrap();
+
+        let server = tokio::spawn(async move {
+            let (mut stream, _) = listener.accept().await.unwrap();
+            let got = receive_frame(&mut stream).await.unwrap();
+            send_frame(&mut stream, &got).await.unwrap();
+        });
+
+        let mut client = TcpStream::connect(addr).await.unwrap();
+        send_frame(&mut client, &[42]).await.unwrap();
+        let echoed = receive_frame(&mut client).await.unwrap();
+
+        assert_eq!(echoed, vec![42]);
+        server.await.unwrap();
+    }
 }
 
