@@ -105,6 +105,9 @@ pub enum FrameError {
     #[error("failed to read from stream")]
     Io(#[from] std::io::Error),
 
+    #[error("decode error")]
+    Decode(#[from] postcard::Error),
+
     #[error("not matching magic")]
     InvalidMagic { found: u16 },
 

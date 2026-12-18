@@ -4,7 +4,10 @@ use serde::{Deserialize, Serialize};
 
 #[derive(Serialize, Deserialize)]
 pub enum MasterRequest {
-    GetChunkLocations(PathBuf, usize),
+    GetChunkLocations {
+        path: PathBuf, 
+        idx: usize,
+    },
 }
 
 #[derive(Serialize, Deserialize)]

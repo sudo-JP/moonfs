@@ -260,6 +260,7 @@ name = "moonfs-master"
 version = "0.1.0"
 dependencies = [
  "moonfs-protocol",
+ "postcard",
  "tokio",
 ]
 

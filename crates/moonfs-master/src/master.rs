@@ -1,6 +1,6 @@
-use std::{collections::HashMap, net::SocketAddr, path::Path};
-use moonfs_protocol::messages::receive_frame;
-use tokio::net::TcpListener;
+use std::{collections::HashMap, net::SocketAddr, path::Path, sync::{Arc, Mutex}};
+use moonfs_protocol::messages::{FrameError, MasterError, MasterRequest, receive_frame};
+use tokio::net::{TcpListener, TcpStream};
 
 const CHUNK_SIZE: usize = 64 << 20;
 
@@ -26,7 +26,12 @@ pub enum MasterOperationError {
     PathNotFound,
     InvalidChunk,
     NotEnoughChunkservers,
+    InvalidMasterRequest,
+    FailedToBindAddress,
+    FailedToReadAddress,
+    FailedToDeserializeData,
 }
+
 
 impl Master {
     pub fn new(master_addr: SocketAddr, chunkservers_addr: Vec<SocketAddr>) -> Self {
@@ -69,21 +74,19 @@ impl Master {
         Ok(chunkserver_indices)
     }
 
-    pub async fn run(&mut self) -> std::io::Result<()> {
-        let listener = TcpListener::bind(self.address).await?;
+    // Wow look at me, using the never type after it got stablized
+    pub async fn run(&mut self, master: Arc<Mutex<Self>>) -> Result<!, MasterOperationError> {
+        let listener = TcpListener::bind(self.address).await
+            .map_err(|_| MasterOperationError::FailedToBindAddress)?;
+
         loop {
-            let (mut socket, peer_addr) = listener.accept().await?;
-            tokio::spawn(async move {
-                loop {
-                    match receive_frame(&mut socket).await {
-                        Ok(payload) => {},
-                        Err(e) => {
-                            eprint!("Connection from {peer_addr} failed: {e:?}");
-                            break;
-                        },
-                    }
-                }
-            });
+            let (mut socket, peer_addr) = listener.accept().await
+                .map_err(|_| MasterOperationError::FailedToReadAddress)?;
+
+
+            if let Err(e) = handle_connection(master.clone(), socket, peer_addr).await {
+                eprint!("Failed to handle connection: {e:?}")
+            }
         }
     }
 
@@ -146,4 +149,24 @@ impl Master {
             Ok(chunkservers_addr)
         }
     }
+}
+
+
+async fn handle_connection(master: Arc<Mutex<Master>>, mut socket: TcpStream, peer_addr: SocketAddr) -> Result<(), FrameError> {
+    loop {
+        match receive_frame(&mut socket).await {
+            Ok(payload) => {
+                let req: MasterRequest = postcard::from_bytes(&payload)?;
+                match req {
+                    MasterRequest::GetChunkLocations { path, idx } => master.lock().unwrap().lookup(&path, idx),
+                };
+            },
+            Err(e) => {
+                eprint!("Connection from {peer_addr} failed: {e:?}");
+                break;
+            },
+        }
+
+    }
+    Ok(())
 }
