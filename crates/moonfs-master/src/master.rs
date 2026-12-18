@@ -1,4 +1,6 @@
-use std::{collections::HashMap, net::IpAddr, path::Path};
+use std::{collections::HashMap, net::SocketAddr, path::Path};
+use moonfs_protocol::messages::receive_frame;
+use tokio::net::TcpListener;
 
 const CHUNK_SIZE: usize = 64 << 20;
 
@@ -14,9 +16,9 @@ impl Default for NamespaceNode {
 }
 
 pub struct Master {
-    address: IpAddr,
+    address: SocketAddr,
     namespace_node: NamespaceNode,
-    chunkservers_addr: Vec<IpAddr>,
+    chunkservers_addr: Vec<SocketAddr>,
     current_chunk: usize,
 }
 
@@ -27,7 +29,7 @@ pub enum MasterOperationError {
 }
 
 impl Master {
-    pub fn new(master_addr: IpAddr, chunkservers_addr: Vec<IpAddr>) -> Self {
+    pub fn new(master_addr: SocketAddr, chunkservers_addr: Vec<SocketAddr>) -> Self {
         Self {
             address: master_addr,
             namespace_node: NamespaceNode::default(),
@@ -36,12 +38,12 @@ impl Master {
         } 
     }
 
-    pub fn add_chunkserver(&mut self, chunkserver_addr: IpAddr) -> usize {
+    pub fn add_chunkserver(&mut self, chunkserver_addr: SocketAddr) -> usize {
         self.chunkservers_addr.push(chunkserver_addr);
         self.chunkservers_addr.len() - 1
     }
 
-    pub fn get_address(&self) -> IpAddr {
+    pub fn get_address(&self) -> SocketAddr {
         self.address
     }
 
@@ -67,8 +69,22 @@ impl Master {
         Ok(chunkserver_indices)
     }
 
-    pub fn run(&mut self) -> ! {
-        loop {}
+    pub async fn run(&mut self) -> std::io::Result<()> {
+        let listener = TcpListener::bind(self.address).await?;
+        loop {
+            let (mut socket, peer_addr) = listener.accept().await?;
+            tokio::spawn(async move {
+                loop {
+                    match receive_frame(&mut socket).await {
+                        Ok(payload) => {},
+                        Err(e) => {
+                            eprint!("Connection from {peer_addr} failed: {e:?}");
+                            break;
+                        },
+                    }
+                }
+            });
+        }
     }
 
     
@@ -99,7 +115,7 @@ impl Master {
         Ok(chunk_parititons)
     }
 
-    pub fn lookup(&self, path: &Path, chunk_idx: usize) -> Result<[IpAddr; 3], MasterOperationError> {
+    pub fn lookup(&self, path: &Path, chunk_idx: usize) -> Result<[SocketAddr; 3], MasterOperationError> {
         let path_iter = path.iter()
             .filter_map(|os_str| os_str.to_str());
 
@@ -124,7 +140,7 @@ impl Master {
         if let None = chunkservers.get(chunk_idx) {
             Err(MasterOperationError::InvalidChunk)
         } else {
-            let chunkservers_addr: [IpAddr; 3] = chunkservers[chunk_idx]
+            let chunkservers_addr: [SocketAddr; 3] = chunkservers[chunk_idx]
                 .map(|i| self.chunkservers_addr[i].clone());
 
             Ok(chunkservers_addr)
