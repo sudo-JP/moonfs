@@ -1,4 +1,4 @@
-use std::{net::IpAddr, path::PathBuf};
+use std::{net::SocketAddr, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
@@ -8,16 +8,25 @@ pub enum MasterRequest {
         path: PathBuf, 
         idx: usize,
     },
+    CreateFile {
+        path: PathBuf,
+        file_size: usize,
+    },
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Debug)]
 pub enum MasterError {
-    MissingChunkserver, 
     PathNotFound,
     InvalidChunkIndex,
+    NotEnoughChunkservers,
 }
 
 #[derive(Serialize, Deserialize)]
 pub enum MasterResponse {
-    ChunkLocations(Result<Vec<[IpAddr; 3]>, MasterError>)
+    ChunkLocations([SocketAddr; 3]),
+    CreateFileSucessful {
+        path: PathBuf,
+        file_size: usize,
+    },
+    Error(MasterError),
 }

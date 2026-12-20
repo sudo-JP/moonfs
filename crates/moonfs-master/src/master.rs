@@ -1,5 +1,5 @@
-use std::{collections::HashMap, net::SocketAddr, path::Path, sync::{Arc, Mutex}};
-use moonfs_protocol::messages::{FrameError, MasterError, MasterRequest, receive_frame};
+use std::{collections::HashMap, net::SocketAddr, path::{Path, PathBuf}, sync::{Arc, Mutex}};
+use moonfs_protocol::messages::{FrameError, MasterError, MasterRequest, MasterResponse, receive_frame};
 use tokio::net::{TcpListener, TcpStream};
 
 const CHUNK_SIZE: usize = 64 << 20;
@@ -20,16 +20,6 @@ pub struct Master {
     namespace_node: NamespaceNode,
     chunkservers_addr: Vec<SocketAddr>,
     current_chunk: usize,
-}
-
-pub enum MasterOperationError {
-    PathNotFound,
-    InvalidChunk,
-    NotEnoughChunkservers,
-    InvalidMasterRequest,
-    FailedToBindAddress,
-    FailedToReadAddress,
-    FailedToDeserializeData,
 }
 
 
@@ -58,9 +48,9 @@ impl Master {
         idx
     }
 
-    fn upload_to_chunk(&mut self, file_size: usize) -> Result<Vec<[usize; 3]>, MasterOperationError> {
+    fn upload_to_chunk(&mut self, file_size: usize) -> Result<Vec<[usize; 3]>, MasterError> {
         if self.chunkservers_addr.len() < 3 {
-            return Err(MasterOperationError::NotEnoughChunkservers);
+            return Err(MasterError::NotEnoughChunkservers);
         }
         let chunk_count = file_size.div_ceil(CHUNK_SIZE);
         let chunkserver_indices = (0..chunk_count)
@@ -75,23 +65,24 @@ impl Master {
     }
 
     // Wow look at me, using the never type after it got stablized
-    pub async fn run(&mut self, master: Arc<Mutex<Self>>) -> Result<!, MasterOperationError> {
-        let listener = TcpListener::bind(self.address).await
-            .map_err(|_| MasterOperationError::FailedToBindAddress)?;
+    pub async fn run(master: Arc<Mutex<Self>>, addr: SocketAddr) -> std::io::Result<!> {
+        let listener = TcpListener::bind(addr).await?;
 
         loop {
-            let (mut socket, peer_addr) = listener.accept().await
-                .map_err(|_| MasterOperationError::FailedToReadAddress)?;
+            let (socket, peer_addr) = listener.accept().await?;
 
 
-            if let Err(e) = handle_connection(master.clone(), socket, peer_addr).await {
-                eprint!("Failed to handle connection: {e:?}")
-            }
+            let master = Arc::clone(&master);
+            tokio::spawn(async move {
+                if let Err(e) = handle_connection(master, socket, peer_addr).await {
+                    eprint!("Failed to handle connection: {e:?}")
+                }
+            });
         }
     }
 
     
-    pub fn create_file(&mut self, path: &Path, file_size: usize) -> Result<Vec<[usize; 3]>, MasterOperationError> {
+    pub fn create_file(&mut self, path: &Path, file_size: usize) -> Result<Vec<[usize; 3]>, MasterError> {
         let n = path.components().count();
         let path_iter = path.iter()
             .filter_map(|os_str| os_str.to_str());
@@ -118,7 +109,7 @@ impl Master {
         Ok(chunk_parititons)
     }
 
-    pub fn lookup(&self, path: &Path, chunk_idx: usize) -> Result<[SocketAddr; 3], MasterOperationError> {
+    pub fn lookup(&self, path: &Path, chunk_idx: usize) -> Result<[SocketAddr; 3], MasterError> {
         let path_iter = path.iter()
             .filter_map(|os_str| os_str.to_str());
 
@@ -129,7 +120,7 @@ impl Master {
                     if let Some(data) = m.get(segment) {
                         node = data;
                     } else {
-                        return Err(MasterOperationError::PathNotFound);
+                        return Err(MasterError::PathNotFound);
                     }
                 }, 
                 _ => {}
@@ -137,11 +128,11 @@ impl Master {
         }
 
         let NamespaceNode::File(chunkservers) = node else {
-            return Err(MasterOperationError::PathNotFound)
+            return Err(MasterError::PathNotFound)
         };
 
         if let None = chunkservers.get(chunk_idx) {
-            Err(MasterOperationError::InvalidChunk)
+            Err(MasterError::InvalidChunkIndex)
         } else {
             let chunkservers_addr: [SocketAddr; 3] = chunkservers[chunk_idx]
                 .map(|i| self.chunkservers_addr[i].clone());
@@ -152,13 +143,16 @@ impl Master {
 }
 
 
-async fn handle_connection(master: Arc<Mutex<Master>>, mut socket: TcpStream, peer_addr: SocketAddr) -> Result<(), FrameError> {
+async fn handle_connection(master_arc: Arc<Mutex<Master>>, mut socket: TcpStream, peer_addr: SocketAddr) -> Result<(), FrameError> {
     loop {
-        match receive_frame(&mut socket).await {
+        let payload_result = receive_frame(&mut socket).await;
+        let mut master = master_arc.lock().unwrap();
+        match payload_result {
             Ok(payload) => {
                 let req: MasterRequest = postcard::from_bytes(&payload)?;
                 match req {
-                    MasterRequest::GetChunkLocations { path, idx } => master.lock().unwrap().lookup(&path, idx),
+                    MasterRequest::GetChunkLocations { path, idx } => handle_master_get_chunk(&mut master, path, idx),
+                    MasterRequest::CreateFile { path, file_size } => handle_master_create_file(&mut master, path, file_size)
                 };
             },
             Err(e) => {
@@ -169,4 +163,14 @@ async fn handle_connection(master: Arc<Mutex<Master>>, mut socket: TcpStream, pe
 
     }
     Ok(())
+}
+
+fn handle_master_get_chunk(master: &mut Master, path: PathBuf, idx: usize)  -> MasterResponse {
+    master.lookup(&path, idx);
+    todo!()
+}
+
+fn handle_master_create_file(master: &mut Master, path: PathBuf, file_size: usize) -> MasterResponse {
+    master.create_file(&path, file_size);
+    todo!()
 }
