@@ -24,9 +24,6 @@ pub enum MasterError {
 #[derive(Serialize, Deserialize)]
 pub enum MasterResponse {
     ChunkLocations([SocketAddr; 3]),
-    CreateFileSucessful {
-        path: PathBuf,
-        file_size: usize,
-    },
+    CreateFileSucessful(Vec<[SocketAddr; 3]>),
     Error(MasterError),
 }
