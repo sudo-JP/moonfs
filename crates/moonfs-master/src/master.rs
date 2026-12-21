@@ -1,4 +1,4 @@
-use std::{collections::HashMap, net::SocketAddr, path::{Path, PathBuf}, sync::{Arc, Mutex}};
+use std::{collections::{HashMap, hash_map::Entry}, net::SocketAddr, path::{Path, PathBuf}, sync::{Arc, Mutex}};
 use moonfs_protocol::messages::{FrameError, MasterError, MasterRequest, MasterResponse, receive_frame, send_frame};
 use tokio::net::{TcpListener, TcpStream};
 
@@ -21,6 +21,28 @@ pub struct Master {
     current_chunk: usize,
 }
 
+// These functions originally was on the Master
+// Tho there's some borrowing issue so switching to this
+// known as split borrow apparently
+fn round_robin_next(current_chunk: &mut usize, chunkservers_len: usize) -> usize {
+    let idx = *current_chunk;
+    *current_chunk = (idx + 1) % chunkservers_len;
+    idx
+}
+
+fn upload_to_chunk(file_size: usize, current_chunk: &mut usize, chunkservers_len: usize) -> Result<Vec<[usize; 3]>, MasterError> {
+    
+    if chunkservers_len < 3 {
+        return Err(MasterError::NotEnoughChunkservers);
+    }
+    let chunk_count = file_size.div_ceil(Master::CHUNK_SIZE);
+    let chunkserver_indices: Vec<[usize; 3]> = (0..chunk_count)
+        .map(|_| std::array::from_fn(|_| round_robin_next(current_chunk, chunkservers_len)))
+        .collect();
+
+
+    Ok(chunkserver_indices)
+}
 
 impl Master {
     const CHUNK_SIZE: usize = 64 << 20;
@@ -43,33 +65,12 @@ impl Master {
         self.address
     }
 
-    fn round_robin_next(&mut self) -> usize {
-        let idx = self.current_chunk;
-        self.current_chunk = (idx + 1) % self.chunkservers_addr.len();
-        idx
-    }
-
-    fn upload_to_chunk(&mut self, file_size: usize) -> Result<Vec<[usize; 3]>, MasterError> {
-        
-        if self.chunkservers_addr.len() < 3 {
-            return Err(MasterError::NotEnoughChunkservers);
-        }
-        let chunk_count = file_size.div_ceil(Master::CHUNK_SIZE);
-        let chunkserver_indices: Vec<[usize; 3]> = (0..chunk_count)
-            .map(|_| std::array::from_fn(|_| self.round_robin_next()))
-        .collect();
-
-
-        Ok(chunkserver_indices)
-    }
-
     // Wow look at me, using the never type after it got stablized
     pub async fn run(master: Arc<Mutex<Self>>, addr: SocketAddr) -> std::io::Result<!> {
         let listener = TcpListener::bind(addr).await?;
 
         loop {
             let (socket, peer_addr) = listener.accept().await?;
-
 
             let master = Arc::clone(&master);
             tokio::spawn(async move {
@@ -87,31 +88,46 @@ impl Master {
         let path_iter = path.iter()
             .filter_map(|os_str| os_str.to_str());
 
-        let chunk_parititons = self.upload_to_chunk(file_size)?;
         let mut node = &mut self.namespace_node;
         for (i, segment) in path_iter.enumerate() {
             node = match node {
                 NamespaceNode::Directory(m) => {
-                    if !m.contains_key(segment) {
-                        let new_node = if i == n - 1 {
-                            NamespaceNode::File(chunk_parititons.clone())
-                        } else {
-                            NamespaceNode::Directory(HashMap::default())                            
-                        };
+                    match m.entry(segment.to_string()) {
+                        Entry::Occupied(e) => {
+                            match e.get() {
+                                NamespaceNode::Directory(_) => e.into_mut(),
+                                NamespaceNode::File(_) => return Err(MasterError::FileAlreadyExists),
+                            }
+                        },
+                        // If namespace doesn't exist, then make one
+                        Entry::Vacant(e) => { 
+                            // Last component aka a file
+                            if i == n - 1 {
+                                let chunk_parititons = upload_to_chunk(
+                                    file_size, 
+                                    &mut self.current_chunk,
+                                    self.chunkservers_addr.len()
+                                )?;
+                                e.insert(NamespaceNode::File(chunk_parititons.clone()));
 
-                        m.insert(segment.to_string(), new_node);
+                                // Found the file so return the entry
+                                return Ok(chunk_parititons.iter()
+                                    .map(|replicas| replicas
+                                        .map(|i| self.chunkservers_addr[i])
+                                    ).collect()
+                                );
+                            } else {
+                                // Returns it's &mut
+                                e.insert(NamespaceNode::default())
+                            }
+                        },
                     }
-                    m.get_mut(segment).unwrap()
                 },
-                NamespaceNode::File(_) => { node }
+                NamespaceNode::File(_) => return Err(MasterError::NotADirectory),
             } 
         }
 
-        Ok(chunk_parititons.iter()
-            .map(|replicas| replicas
-                .map(|i| self.chunkservers_addr[i])
-            ).collect()
-        )
+        Err(MasterError::IsADirectory)
     }
 
     pub fn lookup(&self, path: &Path, chunk_idx: usize) -> Result<[SocketAddr; 3], MasterError> {
@@ -171,9 +187,12 @@ async fn handle_connection(master_arc: Arc<Mutex<Master>>, mut socket: TcpStream
                 send_frame(&mut socket, &resp).await?;
             },
             Err(e) => {
-                eprint!("Connection from {peer_addr} failed: {e:?}");
+                if !matches!(&e, FrameError::Io(io_err) if io_err.kind() == std::io::ErrorKind::UnexpectedEof) {
+                    eprint!("Connection from {peer_addr} failed: {e:?}");
+                }
                 break;
-            },
+            }
+
         }
 
     }

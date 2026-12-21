@@ -19,6 +19,9 @@ pub enum MasterError {
     PathNotFound,
     InvalidChunkIndex,
     NotEnoughChunkservers,
+    FileAlreadyExists,
+    IsADirectory,
+    NotADirectory,
 }
 
 #[derive(Serialize, Deserialize)]
