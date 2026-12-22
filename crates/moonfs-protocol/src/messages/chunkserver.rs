@@ -3,7 +3,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Serialize, Deserialize)]
 pub enum ChunkserverRequest {
     WriteChunk{
-        id: usize,
+        id: u64,
         data: Vec<u8>
     },
     DeleteChunk(usize),

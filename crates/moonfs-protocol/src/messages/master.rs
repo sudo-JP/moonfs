@@ -25,8 +25,15 @@ pub enum MasterError {
 }
 
 #[derive(Serialize, Deserialize)]
+pub struct ChunkLocation {
+    pub handle: u64,
+    pub replicas: [SocketAddr; 3],
+}
+
+#[derive(Serialize, Deserialize)]
 pub enum MasterResponse {
-    ChunkLocations([SocketAddr; 3]),
-    CreateFileSucessful(Vec<[SocketAddr; 3]>),
+    ChunkLocations(ChunkLocation),
+    CreateFileSucessful(Vec<ChunkLocation>),
     Error(MasterError),
 }
+

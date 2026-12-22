@@ -1,11 +1,17 @@
 use std::{collections::{HashMap, hash_map::Entry}, net::SocketAddr, path::{Path, PathBuf}, sync::{Arc, Mutex}};
-use moonfs_protocol::messages::{FrameError, MasterError, MasterRequest, MasterResponse, receive_frame, send_frame};
+use moonfs_protocol::messages::{ChunkLocation, FrameError, MasterError, MasterRequest, MasterResponse, receive_frame, send_frame};
 use tokio::net::{TcpListener, TcpStream};
 
 
+#[derive(Clone, Copy)]
+struct Chunk {
+    handle: u64,
+    replicas: [usize; 3],
+}
+
 enum NamespaceNode {
     Directory(HashMap<String, NamespaceNode>),
-    File(Vec<[usize; 3]>),
+    File(Vec<Chunk>),
 }
 
 impl Default for NamespaceNode {
@@ -19,6 +25,7 @@ pub struct Master {
     namespace_node: NamespaceNode,
     chunkservers_addr: Vec<SocketAddr>,
     current_chunk: usize,
+    next_handle: u64,
 }
 
 // These functions originally was on the Master
@@ -30,14 +37,30 @@ fn round_robin_next(current_chunk: &mut usize, chunkservers_len: usize) -> usize
     idx
 }
 
-fn upload_to_chunk(file_size: usize, current_chunk: &mut usize, chunkservers_len: usize) -> Result<Vec<[usize; 3]>, MasterError> {
+fn get_next_handle(next_handle: &mut u64) -> u64 {
+    let handle = *next_handle;
+    *next_handle = handle + 1;
+    handle
+}
+
+fn upload_to_chunk(
+    file_size: usize, 
+    current_chunk: &mut usize, 
+    next_handle: &mut u64,
+    chunkservers_len: usize
+) -> Result<Vec<Chunk>, MasterError> {
     
     if chunkservers_len < 3 {
         return Err(MasterError::NotEnoughChunkservers);
     }
     let chunk_count = file_size.div_ceil(Master::CHUNK_SIZE);
-    let chunkserver_indices: Vec<[usize; 3]> = (0..chunk_count)
-        .map(|_| std::array::from_fn(|_| round_robin_next(current_chunk, chunkservers_len)))
+    let chunkserver_indices: Vec<Chunk> = (0..chunk_count)
+        .map(|_| 
+            Chunk {
+                handle: get_next_handle(next_handle),
+                replicas: std::array::from_fn(|_| round_robin_next(current_chunk, chunkservers_len)),
+            }
+        )
         .collect();
 
 
@@ -53,6 +76,7 @@ impl Master {
             namespace_node: NamespaceNode::default(),
             chunkservers_addr,
             current_chunk: 0,
+            next_handle: 0,
         } 
     }
 
@@ -83,7 +107,7 @@ impl Master {
 
     
     // Return each partition replicas
-    pub fn create_file(&mut self, path: &Path, file_size: usize) -> Result<Vec<[SocketAddr; 3]>, MasterError> {
+    pub fn create_file(&mut self, path: &Path, file_size: usize) -> Result<Vec<ChunkLocation>, MasterError> {
         let n = path.components().count();
         let path_iter = path.iter()
             .filter_map(|os_str| os_str.to_str());
@@ -106,14 +130,20 @@ impl Master {
                                 let chunk_parititons = upload_to_chunk(
                                     file_size, 
                                     &mut self.current_chunk,
+                                    &mut self.next_handle,
                                     self.chunkservers_addr.len()
                                 )?;
                                 e.insert(NamespaceNode::File(chunk_parititons.clone()));
 
                                 // Found the file so return the entry
                                 return Ok(chunk_parititons.iter()
-                                    .map(|replicas| replicas
-                                        .map(|i| self.chunkservers_addr[i])
+                                    .map(|chunk|
+                                        ChunkLocation {
+                                            handle: chunk.handle,
+                                            replicas: chunk.replicas.map(|i| 
+                                                self.chunkservers_addr[i]
+                                            )
+                                        } 
                                     ).collect()
                                 );
                             } else {
@@ -130,7 +160,7 @@ impl Master {
         Err(MasterError::IsADirectory)
     }
 
-    pub fn lookup(&self, path: &Path, chunk_idx: usize) -> Result<[SocketAddr; 3], MasterError> {
+    pub fn lookup(&self, path: &Path, chunk_idx: usize) -> Result<ChunkLocation, MasterError> {
         let path_iter = path.iter()
             .filter_map(|os_str| os_str.to_str());
 
@@ -152,14 +182,13 @@ impl Master {
             return Err(MasterError::PathNotFound)
         };
 
-        if let None = chunkservers.get(chunk_idx) {
-            Err(MasterError::InvalidChunkIndex)
-        } else {
-            let chunkservers_addr: [SocketAddr; 3] = chunkservers[chunk_idx]
-                .map(|i| self.chunkservers_addr[i].clone());
-
-            Ok(chunkservers_addr)
-        }
+        let Some(chunk_location) = chunkservers.get(chunk_idx) else {
+            return Err(MasterError::InvalidChunkIndex);
+        };
+        Ok(ChunkLocation {
+            handle: chunk_location.handle,
+            replicas: chunk_location.replicas.map(|i| self.chunkservers_addr[i])
+        })
     }
 }
 
