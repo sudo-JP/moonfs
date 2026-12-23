@@ -21,7 +21,6 @@ impl Default for NamespaceNode {
 }
 
 pub struct Master {
-    address: SocketAddr,
     namespace_node: NamespaceNode,
     chunkservers_addr: Vec<SocketAddr>,
     current_chunk: usize,
@@ -70,9 +69,8 @@ fn upload_to_chunk(
 impl Master {
     const CHUNK_SIZE: usize = 64 << 20;
 
-    pub fn new(master_addr: SocketAddr, chunkservers_addr: Vec<SocketAddr>) -> Self {
+    pub fn new(chunkservers_addr: Vec<SocketAddr>) -> Self {
         Self {
-            address: master_addr,
             namespace_node: NamespaceNode::default(),
             chunkservers_addr,
             current_chunk: 0,
@@ -85,10 +83,6 @@ impl Master {
         self.chunkservers_addr.len() - 1
     }
 
-    pub fn get_address(&self) -> SocketAddr {
-        self.address
-    }
-
     // Wow look at me, using the never type after it got stablized
     pub async fn run(master: Arc<Mutex<Self>>, addr: SocketAddr) -> std::io::Result<!> {
         let listener = TcpListener::bind(addr).await?;
@@ -99,7 +93,7 @@ impl Master {
             let master = Arc::clone(&master);
             tokio::spawn(async move {
                 if let Err(e) = handle_connection(master, socket, peer_addr).await {
-                    eprint!("Failed to handle connection: {e:?}")
+                    eprint!("Failed to handle connection from Master: {e:?}")
                 }
             });
         }
@@ -174,7 +168,7 @@ impl Master {
                         return Err(MasterError::PathNotFound);
                     }
                 }, 
-                _ => {}
+                NamespaceNode::File(_) => return Err(MasterError::NotADirectory),
             }
         }
 
@@ -193,7 +187,11 @@ impl Master {
 }
 
 
-async fn handle_connection(master_arc: Arc<Mutex<Master>>, mut socket: TcpStream, peer_addr: SocketAddr) -> Result<(), FrameError> {
+async fn handle_connection(
+    master_arc: Arc<Mutex<Master>>, 
+    mut socket: TcpStream, 
+    peer_addr: SocketAddr
+) -> Result<(), FrameError> {
     loop {
         match receive_frame(&mut socket).await {
             Ok(payload) => {

@@ -6,8 +6,8 @@ pub enum ChunkserverRequest {
         id: u64,
         data: Vec<u8>
     },
-    DeleteChunk(usize),
-    GetChunk(usize),
+    DeleteChunk(u64),
+    GetChunk(u64),
 }
 
 #[derive(Serialize, Deserialize)]
