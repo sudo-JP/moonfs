@@ -4,14 +4,28 @@ use serde::{Deserialize, Serialize};
 pub enum ChunkserverRequest {
     WriteChunk{
         id: u64,
-        data: Vec<u8>
+        content: Vec<u8>
     },
     DeleteChunk(u64),
     GetChunk(u64),
 }
 
 #[derive(Serialize, Deserialize)]
+pub enum ChunkserverError {
+    IdNotFound,
+}
+
+#[derive(Serialize, Deserialize)]
 pub enum ChunkserverResponse {
-    GetChunk(Vec<u8>),
+    DeletedChunk {
+        id: u64,
+    },
+    GetChunk {
+        content: Vec<u8>,
+    },
+    WroteChunk {
+        id: u64,
+    },
+    Error(ChunkserverError)
 }
 

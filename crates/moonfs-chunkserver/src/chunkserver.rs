@@ -1,6 +1,6 @@
 use std::{fs, net::SocketAddr, path::PathBuf, sync::{Arc, Mutex}};
 
-use moonfs_protocol::messages::{ChunkserverRequest, FrameError, receive_frame};
+use moonfs_protocol::messages::{ChunkserverError, ChunkserverRequest, ChunkserverResponse, FrameError, receive_frame};
 use tokio::net::{TcpListener, TcpStream};
 
 pub struct Chunkserver {
@@ -12,15 +12,25 @@ impl Chunkserver {
         Self { base_dir }
     }
 
-    pub fn read_chunk(&self, id: u64) -> std::io::Result<Vec<u8>> {
-        let path = self.base_dir.join(id.to_string());
+    fn get_path_by_id(&self, id: u64) -> PathBuf {
+        self.base_dir.join(id.to_string())
+    }
+
+    fn read_chunk(&self, id: u64) -> std::io::Result<Vec<u8>> {
+        let path = self.get_path_by_id(id);
         let bytes = fs::read(&path)?;
         Ok(bytes)
     }
 
-    pub fn write_chunk(&self, content: &[u8], id: u64) -> std::io::Result<()> {
-        let path = self.base_dir.join(id.to_string());
+    fn write_chunk(&self, id: u64, content: &[u8]) -> std::io::Result<()> {
+        let path = self.get_path_by_id(id);
         fs::write(&path, content)?;
+        Ok(())
+    }
+
+    fn delete_chunk(&self, id: u64) -> std::io::Result<()> {
+        let path = self.get_path_by_id(id);
+        fs::remove_file(&path)?;
         Ok(())
     }
 
@@ -41,7 +51,7 @@ impl Chunkserver {
 }
 
 async fn handle_connection(
-    chunkserver: Arc<Mutex<Chunkserver>>, 
+    chunkserver_arc: Arc<Mutex<Chunkserver>>, 
     mut socket: TcpStream, 
     peer_addr: SocketAddr
 ) -> Result<(), FrameError> {
@@ -49,6 +59,15 @@ async fn handle_connection(
         match receive_frame(&mut socket).await {
             Ok(payload) => {
                 let req: ChunkserverRequest = postcard::from_bytes(&payload)?;
+
+                let resp = {
+                    let chunkserver = chunkserver_arc.lock().unwrap();
+                    match req {
+                        ChunkserverRequest::WriteChunk { id, content } => handle_chunkserver_write_data(&chunkserver, id, &content),
+                        ChunkserverRequest::DeleteChunk(id) => handle_chunkserver_delete_chunk(&chunkserver, id),
+                        ChunkserverRequest::GetChunk(id) => todo!(),
+                    }
+                };
                 break;
             },
             Err(e) => {
@@ -57,4 +76,25 @@ async fn handle_connection(
         }
     }
     todo!()
+}
+
+fn handle_chunkserver_write_data(
+    chunkserver: &Chunkserver, 
+    id: u64, 
+    content: &[u8]
+) -> ChunkserverResponse {
+    match chunkserver.write_chunk(id, content) {
+        Ok(_) => ChunkserverResponse::WroteChunk { id },
+        Err(_) => ChunkserverResponse::Error(ChunkserverError::IdNotFound)
+    }
+}
+
+fn handle_chunkserver_delete_chunk(
+    chunkserver: &Chunkserver,
+    id: u64
+) -> ChunkserverResponse {
+    match chunkserver.delete_chunk(id) {
+        Ok(_) => ChunkserverResponse::DeletedChunk { id },
+        Err(_) => ChunkserverResponse::Error(ChunkserverError::IdNotFound)
+    }
 }
