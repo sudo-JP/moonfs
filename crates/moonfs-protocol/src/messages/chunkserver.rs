@@ -1,4 +1,5 @@
 use serde::{Deserialize, Serialize};
+use tokio::io;
 
 #[derive(Serialize, Deserialize)]
 pub enum ChunkserverRequest {
@@ -13,6 +14,16 @@ pub enum ChunkserverRequest {
 #[derive(Serialize, Deserialize)]
 pub enum ChunkserverError {
     IdNotFound,
+    StorageFailure,
+}
+
+impl From<io::Error> for ChunkserverError {
+    fn from(value: io::Error) -> Self {
+        match value.kind() {
+            io::ErrorKind::NotFound => Self::IdNotFound,
+            _ => Self::StorageFailure,
+        }
+    }
 }
 
 #[derive(Serialize, Deserialize)]
