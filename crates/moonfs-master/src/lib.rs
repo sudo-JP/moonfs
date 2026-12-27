@@ -1,1 +1,3 @@
-pub mod master;
+mod master;
+
+pub use master::Master;

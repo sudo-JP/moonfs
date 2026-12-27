@@ -1,1 +1,3 @@
-pub mod chunkserver;
+mod chunkserver;
+
+pub use chunkserver::Chunkserver;

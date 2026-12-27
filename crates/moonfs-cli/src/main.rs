@@ -1,5 +1,5 @@
 use clap::Parser;
-use moonfs_cli::cli::CLI;
+use moonfs_cli::CLI;
 
 fn main() {
     let _cli = CLI::parse();

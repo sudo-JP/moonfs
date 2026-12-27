@@ -11,7 +11,7 @@ pub enum ChunkserverRequest {
     GetChunk(u64),
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Serialize, Deserialize, Debug)]
 pub enum ChunkserverError {
     IdNotFound,
     StorageFailure,
@@ -28,13 +28,13 @@ impl From<io::Error> for ChunkserverError {
 
 #[derive(Serialize, Deserialize)]
 pub enum ChunkserverResponse {
-    DeletedChunk {
+    ChunkDeleted {
         id: u64,
     },
-    GetChunk {
+    ChunkRead {
         content: Vec<u8>,
     },
-    WroteChunk {
+    ChunkWritten {
         id: u64,
     },
     Error(ChunkserverError)

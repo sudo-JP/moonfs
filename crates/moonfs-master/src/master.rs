@@ -1,5 +1,5 @@
 use std::{collections::{HashMap, hash_map::Entry}, net::SocketAddr, path::{Path, PathBuf}, sync::{Arc, Mutex}};
-use moonfs_protocol::messages::{ChunkLocation, FrameError, MasterError, MasterRequest, MasterResponse, receive_frame, send_frame};
+use moonfs_protocol::{ChunkLocation, FrameError, MasterError, MasterRequest, MasterResponse, receive_frame, send_frame};
 use tokio::net::{TcpListener, TcpStream};
 
 
@@ -101,7 +101,7 @@ impl Master {
 
     
     // Return each partition replicas
-    pub fn create_file(&mut self, path: &Path, file_size: u64) -> Result<Vec<ChunkLocation>, MasterError> {
+    fn create_file(&mut self, path: &Path, file_size: u64) -> Result<Vec<ChunkLocation>, MasterError> {
         let n = path.components().count();
         let path_iter = path.iter()
             .filter_map(|os_str| os_str.to_str());
@@ -154,7 +154,7 @@ impl Master {
         Err(MasterError::IsADirectory)
     }
 
-    pub fn lookup(&self, path: &Path, chunk_idx: usize) -> Result<ChunkLocation, MasterError> {
+    fn lookup(&self, path: &Path, chunk_idx: usize) -> Result<ChunkLocation, MasterError> {
         let path_iter = path.iter()
             .filter_map(|os_str| os_str.to_str());
 
@@ -228,14 +228,14 @@ async fn handle_connection(
 
 fn handle_master_get_chunk(master: &mut Master, path: PathBuf, idx: usize)  -> MasterResponse {
     match master.lookup(&path, idx) {
-        Ok(replicas) => MasterResponse::ChunkLocations(replicas),
+        Ok(replicas) => MasterResponse::ChunkLocation(replicas),
         Err(e) => MasterResponse::Error(e),
     }
 }
 
 fn handle_master_create_file(master: &mut Master, path: PathBuf, file_size: u64) -> MasterResponse {
     match master.create_file(&path, file_size) {
-        Ok(partitions) => MasterResponse::CreateFileSucessful(partitions),
+        Ok(partitions) => MasterResponse::FileCreated(partitions),
         Err(e) => MasterResponse::Error(e),
     }
 }

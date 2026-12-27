@@ -1,6 +1,6 @@
 use std::{net::SocketAddr, path::PathBuf, sync::Arc};
 
-use moonfs_protocol::messages::{ChunkserverError, ChunkserverRequest, ChunkserverResponse, FrameError, receive_frame, send_frame};
+use moonfs_protocol::{ChunkserverError, ChunkserverRequest, ChunkserverResponse, FrameError, receive_frame, send_frame};
 use tokio::{fs, io, net::{TcpListener, TcpStream}};
 
 pub struct Chunkserver {
@@ -85,7 +85,7 @@ async fn handle_chunkserver_write_data(
     content: &[u8]
 ) -> ChunkserverResponse {
     match chunkserver.write_chunk(id, content).await {
-        Ok(_) => ChunkserverResponse::WroteChunk { id },
+        Ok(_) => ChunkserverResponse::ChunkWritten { id },
         Err(e) => ChunkserverResponse::Error(ChunkserverError::from(e)),
     }
 }
@@ -95,7 +95,7 @@ async fn handle_chunkserver_delete_chunk(
     id: u64
 ) -> ChunkserverResponse {
     match chunkserver.delete_chunk(id).await {
-        Ok(_) => ChunkserverResponse::DeletedChunk { id },
+        Ok(_) => ChunkserverResponse::ChunkDeleted { id },
         Err(e) => ChunkserverResponse::Error(ChunkserverError::from(e)),
     }
 }
@@ -105,7 +105,7 @@ async fn handle_chunksever_get_chunk(
     id: u64
 ) -> ChunkserverResponse {
     match chunkserver.read_chunk(id).await {
-        Ok(content) => ChunkserverResponse::GetChunk { content },
+        Ok(content) => ChunkserverResponse::ChunkRead { content },
         Err(e) => ChunkserverResponse::Error(ChunkserverError::from(e)),
     }
 }

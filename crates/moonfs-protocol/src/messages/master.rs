@@ -32,8 +32,8 @@ pub struct ChunkLocation {
 
 #[derive(Serialize, Deserialize)]
 pub enum MasterResponse {
-    ChunkLocations(ChunkLocation),
-    CreateFileSucessful(Vec<ChunkLocation>),
+    ChunkLocation(ChunkLocation),
+    FileCreated(Vec<ChunkLocation>),
     Error(MasterError),
 }
 
