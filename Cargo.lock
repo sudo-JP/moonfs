@@ -253,6 +253,11 @@ dependencies = [
 [[package]]
 name = "moonfs-client"
 version = "0.1.0"
+dependencies = [
+ "moonfs-protocol",
+ "postcard",
+ "tokio",
+]
 
 [[package]]
 name = "moonfs-master"

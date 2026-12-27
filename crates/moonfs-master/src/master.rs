@@ -43,7 +43,7 @@ fn get_next_handle(next_handle: &mut u64) -> u64 {
 }
 
 fn upload_to_chunk(
-    file_size: usize, 
+    file_size: u64, 
     current_chunk: &mut usize, 
     next_handle: &mut u64,
     chunkservers_len: usize
@@ -67,7 +67,7 @@ fn upload_to_chunk(
 }
 
 impl Master {
-    const CHUNK_SIZE: usize = 64 << 20;
+    const CHUNK_SIZE: u64 = 64 << 20;
 
     pub fn new(chunkservers_addr: Vec<SocketAddr>) -> Self {
         Self {
@@ -101,7 +101,7 @@ impl Master {
 
     
     // Return each partition replicas
-    pub fn create_file(&mut self, path: &Path, file_size: usize) -> Result<Vec<ChunkLocation>, MasterError> {
+    pub fn create_file(&mut self, path: &Path, file_size: u64) -> Result<Vec<ChunkLocation>, MasterError> {
         let n = path.components().count();
         let path_iter = path.iter()
             .filter_map(|os_str| os_str.to_str());
@@ -233,7 +233,7 @@ fn handle_master_get_chunk(master: &mut Master, path: PathBuf, idx: usize)  -> M
     }
 }
 
-fn handle_master_create_file(master: &mut Master, path: PathBuf, file_size: usize) -> MasterResponse {
+fn handle_master_create_file(master: &mut Master, path: PathBuf, file_size: u64) -> MasterResponse {
     match master.create_file(&path, file_size) {
         Ok(partitions) => MasterResponse::CreateFileSucessful(partitions),
         Err(e) => MasterResponse::Error(e),

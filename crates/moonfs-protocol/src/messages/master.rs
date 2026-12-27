@@ -10,7 +10,7 @@ pub enum MasterRequest {
     },
     CreateFile {
         path: PathBuf,
-        file_size: usize,
+        file_size: u64,
     },
 }
 
