@@ -2,10 +2,10 @@ use serde::{Deserialize, Serialize};
 use tokio::io;
 
 #[derive(Serialize, Deserialize)]
-pub enum ChunkserverRequest {
+pub enum ChunkserverRequest<'a> {
     WriteChunk{
-        id: u64,
-        content: Vec<u8>
+        handle: u64,
+        content: &'a [u8]
     },
     DeleteChunk(u64),
     GetChunk(u64),
@@ -13,14 +13,14 @@ pub enum ChunkserverRequest {
 
 #[derive(Serialize, Deserialize, Debug)]
 pub enum ChunkserverError {
-    IdNotFound,
+    ChunkNotFound,
     StorageFailure,
 }
 
 impl From<io::Error> for ChunkserverError {
     fn from(value: io::Error) -> Self {
         match value.kind() {
-            io::ErrorKind::NotFound => Self::IdNotFound,
+            io::ErrorKind::NotFound => Self::ChunkNotFound,
             _ => Self::StorageFailure,
         }
     }
@@ -29,13 +29,13 @@ impl From<io::Error> for ChunkserverError {
 #[derive(Serialize, Deserialize)]
 pub enum ChunkserverResponse {
     ChunkDeleted {
-        id: u64,
+        handle: u64,
     },
     ChunkRead {
         content: Vec<u8>,
     },
     ChunkWritten {
-        id: u64,
+        handle: u64,
     },
     Error(ChunkserverError)
 }

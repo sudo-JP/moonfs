@@ -12,24 +12,24 @@ impl Chunkserver {
         Self { base_dir }
     }
 
-    fn get_path_by_id(&self, id: u64) -> PathBuf {
-        self.base_dir.join(id.to_string())
+    fn get_path_by_handle(&self, handle: u64) -> PathBuf {
+        self.base_dir.join(handle.to_string())
     }
 
-    async fn read_chunk(&self, id: u64) -> io::Result<Vec<u8>> {
-        let path = self.get_path_by_id(id);
+    async fn read_chunk(&self, handle: u64) -> io::Result<Vec<u8>> {
+        let path = self.get_path_by_handle(handle);
         let bytes = fs::read(&path).await?;
         Ok(bytes)
     }
 
-    async fn write_chunk(&self, id: u64, content: &[u8]) -> io::Result<()> {
-        let path = self.get_path_by_id(id);
+    async fn write_chunk(&self, handle: u64, content: &[u8]) -> io::Result<()> {
+        let path = self.get_path_by_handle(handle);
         fs::write(&path, content).await?;
         Ok(())
     }
 
-    async fn delete_chunk(&self, id: u64) -> io::Result<()> {
-        let path = self.get_path_by_id(id);
+    async fn delete_chunk(&self, handle: u64) -> io::Result<()> {
+        let path = self.get_path_by_handle(handle);
         fs::remove_file(&path).await?;
         Ok(())
     }
@@ -60,9 +60,9 @@ async fn handle_connection(
                 let req: ChunkserverRequest = postcard::from_bytes(&payload)?;
 
                 let resp = match req {
-                    ChunkserverRequest::WriteChunk { id, content } => handle_chunkserver_write_data(&chunkserver, id, &content).await,
-                    ChunkserverRequest::DeleteChunk(id) => handle_chunkserver_delete_chunk(&chunkserver, id).await,
-                    ChunkserverRequest::GetChunk(id) =>handle_chunksever_get_chunk(&chunkserver, id).await,
+                    ChunkserverRequest::WriteChunk { handle, content } => handle_chunkserver_write_chunk(&chunkserver, handle, &content).await,
+                    ChunkserverRequest::DeleteChunk(handle) => handle_chunkserver_delete_chunk(&chunkserver, handle).await,
+                    ChunkserverRequest::GetChunk(handle) =>handle_chunkserver_get_chunk(&chunkserver, handle).await,
                 };
 
                 let resp = postcard::to_allocvec(&resp)?;
@@ -79,32 +79,32 @@ async fn handle_connection(
     Ok(())
 }
 
-async fn handle_chunkserver_write_data(
+async fn handle_chunkserver_write_chunk(
     chunkserver: &Chunkserver, 
-    id: u64, 
+    handle: u64, 
     content: &[u8]
 ) -> ChunkserverResponse {
-    match chunkserver.write_chunk(id, content).await {
-        Ok(_) => ChunkserverResponse::ChunkWritten { id },
+    match chunkserver.write_chunk(handle, content).await {
+        Ok(_) => ChunkserverResponse::ChunkWritten { handle },
         Err(e) => ChunkserverResponse::Error(ChunkserverError::from(e)),
     }
 }
 
 async fn handle_chunkserver_delete_chunk(
     chunkserver: &Chunkserver,
-    id: u64
+    handle: u64
 ) -> ChunkserverResponse {
-    match chunkserver.delete_chunk(id).await {
-        Ok(_) => ChunkserverResponse::ChunkDeleted { id },
+    match chunkserver.delete_chunk(handle).await {
+        Ok(_) => ChunkserverResponse::ChunkDeleted { handle },
         Err(e) => ChunkserverResponse::Error(ChunkserverError::from(e)),
     }
 }
 
-async fn handle_chunksever_get_chunk(
+async fn handle_chunkserver_get_chunk(
     chunkserver: &Chunkserver, 
-    id: u64
+    handle: u64
 ) -> ChunkserverResponse {
-    match chunkserver.read_chunk(id).await {
+    match chunkserver.read_chunk(handle).await {
         Ok(content) => ChunkserverResponse::ChunkRead { content },
         Err(e) => ChunkserverResponse::Error(ChunkserverError::from(e)),
     }

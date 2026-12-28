@@ -1,12 +1,12 @@
 use std::{collections::{HashMap, hash_map::Entry}, net::SocketAddr, path::{Path, PathBuf}, sync::{Arc, Mutex}};
-use moonfs_protocol::{ChunkLocation, FrameError, MasterError, MasterRequest, MasterResponse, receive_frame, send_frame};
+use moonfs_protocol::{CHUNK_SIZE, ChunkLocation, FrameError, MasterError, MasterRequest, MasterResponse, REPLICATION_FACTOR, receive_frame, send_frame};
 use tokio::net::{TcpListener, TcpStream};
 
 
 #[derive(Clone, Copy)]
 struct Chunk {
     handle: u64,
-    replicas: [usize; 3],
+    replicas: [usize; REPLICATION_FACTOR],
 }
 
 enum NamespaceNode {
@@ -49,10 +49,10 @@ fn upload_to_chunk(
     chunkservers_len: usize
 ) -> Result<Vec<Chunk>, MasterError> {
     
-    if chunkservers_len < 3 {
+    if chunkservers_len < REPLICATION_FACTOR {
         return Err(MasterError::NotEnoughChunkservers);
     }
-    let chunk_count = file_size.div_ceil(Master::CHUNK_SIZE);
+    let chunk_count = file_size.div_ceil(CHUNK_SIZE);
     let chunkserver_indices: Vec<Chunk> = (0..chunk_count)
         .map(|_| 
             Chunk {
@@ -67,8 +67,6 @@ fn upload_to_chunk(
 }
 
 impl Master {
-    const CHUNK_SIZE: u64 = 64 << 20;
-
     pub fn new(chunkservers_addr: Vec<SocketAddr>) -> Self {
         Self {
             namespace_node: NamespaceNode::default(),

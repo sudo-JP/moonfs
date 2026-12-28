@@ -2,6 +2,8 @@ use std::{net::SocketAddr, path::PathBuf};
 
 use serde::{Deserialize, Serialize};
 
+use crate::REPLICATION_FACTOR;
+
 #[derive(Serialize, Deserialize)]
 pub enum MasterRequest {
     GetChunkLocations {
@@ -27,7 +29,7 @@ pub enum MasterError {
 #[derive(Serialize, Deserialize)]
 pub struct ChunkLocation {
     pub handle: u64,
-    pub replicas: [SocketAddr; 3],
+    pub replicas: [SocketAddr; REPLICATION_FACTOR],
 }
 
 #[derive(Serialize, Deserialize)]

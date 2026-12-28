@@ -1,6 +1,6 @@
 use std::{net::SocketAddr, path::PathBuf};
 
-use moonfs_protocol::{FrameError, MasterRequest, MasterResponse, receive_frame, send_frame};
+use moonfs_protocol::{CHUNK_SIZE, ChunkserverRequest, ChunkserverResponse, FrameError, MasterRequest, MasterResponse, receive_frame, send_frame};
 use tokio::{fs, net::TcpStream};
 
 use crate::error::ClientError;
@@ -40,7 +40,39 @@ impl Client {
             return Err(ClientError::UnexpectedResponse);
         };
 
-        for chunk_location in chunk_locations {
+        let content_chunks = content
+            .chunks(CHUNK_SIZE as usize);
+
+        if content_chunks.len() != chunk_locations.len() {
+            return Err(ClientError::UnexpectedResponse);
+        }
+
+        for (chunk_location, content_chunk) in chunk_locations.iter().zip(content_chunks) {
+            let chunkserver_req = ChunkserverRequest::WriteChunk {
+                handle: chunk_location.handle,
+                content: content_chunk, 
+            };
+            let chunkserver_req = postcard::to_allocvec(&chunkserver_req)?;
+
+            // send upload to each chunkserver replica
+            for replica_addr in chunk_location.replicas {
+                let mut replica_socket = TcpStream::connect(replica_addr).await?;
+                send_frame(&mut replica_socket, &chunkserver_req).await?;
+
+                let replica_resp = receive_frame(&mut replica_socket).await?;
+                let replica_resp: ChunkserverResponse = postcard::from_bytes(&replica_resp)?;
+
+                if let ChunkserverResponse::Error(e) = replica_resp {
+                    return Err(ClientError::Chunkserver(e));
+                }
+
+                let ChunkserverResponse::ChunkWritten { handle } = replica_resp else {
+                    return Err(ClientError::UnexpectedResponse);
+                };
+                if handle != chunk_location.handle {
+                    return Err(ClientError::UnexpectedResponse);
+                }
+            }
         }
 
         Ok(())
