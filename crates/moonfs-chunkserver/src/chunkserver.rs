@@ -61,8 +61,8 @@ async fn handle_connection(
 
                 let resp = match req {
                     ChunkserverRequest::WriteChunk { handle, content } => handle_chunkserver_write_chunk(&chunkserver, handle, &content).await,
-                    ChunkserverRequest::DeleteChunk(handle) => handle_chunkserver_delete_chunk(&chunkserver, handle).await,
-                    ChunkserverRequest::GetChunk(handle) =>handle_chunkserver_get_chunk(&chunkserver, handle).await,
+                    ChunkserverRequest::DeleteChunk { handle } => handle_chunkserver_delete_chunk(&chunkserver, handle).await,
+                    ChunkserverRequest::GetChunk { handle } =>handle_chunkserver_get_chunk(&chunkserver, handle).await,
                 };
 
                 let resp = postcard::to_allocvec(&resp)?;

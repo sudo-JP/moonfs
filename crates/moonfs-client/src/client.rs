@@ -1,6 +1,6 @@
 use std::{net::SocketAddr, path::PathBuf};
 
-use moonfs_protocol::{CHUNK_SIZE, ChunkserverRequest, ChunkserverResponse, MasterRequest, MasterResponse, receive_frame, send_frame};
+use moonfs_protocol::{CHUNK_SIZE, ChunkLocation, ChunkserverRequest, ChunkserverResponse, MasterError, MasterRequest, MasterResponse, receive_frame, send_frame};
 use serde::de::DeserializeOwned;
 use tokio::{fs, net::TcpStream};
 
@@ -22,6 +22,22 @@ where T: DeserializeOwned {
 
 pub struct Client {
     master_addr: SocketAddr,
+}
+
+async fn read_chunk(location: &ChunkLocation) -> Result<Vec<u8>, ClientError> {
+    let req = ChunkserverRequest::GetChunk { handle: location.handle };
+    let req = postcard::to_allocvec(&req)?;
+
+    let mut last_err = ClientError::UnexpectedResponse;
+    for replica in location.replicas {
+        match request(replica, &req).await {
+            Ok(ChunkserverResponse::ChunkRead { content }) => return Ok(content),
+            Ok(ChunkserverResponse::Error(e)) => last_err = ClientError::Chunkserver(e),
+            Ok(_) => last_err = ClientError::UnexpectedResponse,
+            Err(e) => last_err = e,
+        }
+    }
+    Err(last_err)
 }
 
 impl Client {
@@ -92,19 +108,46 @@ impl Client {
     }
 
     pub async fn read(&self, path: PathBuf, offset: u64, len: usize) -> Result<Vec<u8>, ClientError> {
-        let idx = (offset / CHUNK_SIZE) as usize;
-        let master_req = MasterRequest::GetChunkLocations {
-            path,
-            idx,
-        };
-        let master_req = postcard::to_allocvec(&master_req)?;
-        let master_resp: MasterResponse = request(self.master_addr, &master_req).await?;
+        let mut bytes = Vec::with_capacity(len);
+        let mut iter = 0;
+        let mut content_idx = (offset % CHUNK_SIZE) as usize;
+        
+        while bytes.len() < len {
+            // at offset=60 -> idx 0
+            // next iter, 60 + 64 * 1 = 124, then divide chunksize (64) to get idx 1 
+            let idx = ((offset + CHUNK_SIZE * iter) / CHUNK_SIZE) as usize;
+            let master_req = MasterRequest::GetChunkLocations {
+                path: path.clone(),
+                idx,
+            };
+            let master_req = postcard::to_allocvec(&master_req)?;
+            let master_resp: MasterResponse = request(self.master_addr, &master_req).await?;
 
-        if let MasterResponse::Error(e) = master_resp {
-            //return
+            if let MasterResponse::Error(e) = master_resp {
+                match e {
+                    // read enough bytes, eof
+                    MasterError::InvalidChunkIndex => return Ok(bytes),
+                    _ => return Err(ClientError::Master(e)),
+                }
+            }
+
+            let MasterResponse::ChunkLocation(chunk_location) = master_resp else {
+                return Err(ClientError::UnexpectedResponse);
+            };
+
+
+            let content = read_chunk(&chunk_location).await?;
+            // say chunk = 64
+            // read(offset=60, len=60) 
+            // this means read 4 bytes from first offset, 
+            // then request next chunk, read the next 56 bytes
+            while content_idx < content.len() && bytes.len() < len {
+                bytes.push(content[content_idx]);
+                content_idx += 1;
+            }
+            content_idx = 0;
+            iter += 1;
         }
-        let bytes = Vec::with_capacity(len);
-
 
         Ok(bytes)
     }

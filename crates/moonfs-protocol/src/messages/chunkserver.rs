@@ -7,8 +7,12 @@ pub enum ChunkserverRequest<'a> {
         handle: u64,
         content: &'a [u8]
     },
-    DeleteChunk(u64),
-    GetChunk(u64),
+    DeleteChunk {
+        handle: u64 
+    },
+    GetChunk {
+        handle: u64
+    },
 }
 
 #[derive(Serialize, Deserialize, Debug)]
