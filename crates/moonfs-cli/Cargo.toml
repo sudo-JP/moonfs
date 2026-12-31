@@ -7,3 +7,6 @@ edition = "2024"
 clap = { version = "4.5.53", features = ["derive"] }
 moonfs-server = { path = "../moonfs-server" }
 moonfs-protocol = { path = "../moonfs-protocol" }
+tokio = { version = "1.55.1", features = ["full"] }
+moonfs-client = { version = "0.1.0", path = "../moonfs-client" }
+moonfs-chunkserver = { version = "0.1.0", path = "../moonfs-chunkserver" }

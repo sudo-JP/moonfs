@@ -1,3 +1,3 @@
 mod cli;
 
-pub use cli::CLI;
+pub use cli::{Cli, Command};
