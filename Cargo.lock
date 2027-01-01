@@ -248,6 +248,7 @@ dependencies = [
  "clap",
  "moonfs-chunkserver",
  "moonfs-client",
+ "moonfs-master",
  "moonfs-protocol",
  "moonfs-server",
  "tokio",

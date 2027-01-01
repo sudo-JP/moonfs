@@ -10,3 +10,4 @@ moonfs-protocol = { path = "../moonfs-protocol" }
 tokio = { version = "1.55.1", features = ["full"] }
 moonfs-client = { version = "0.1.0", path = "../moonfs-client" }
 moonfs-chunkserver = { version = "0.1.0", path = "../moonfs-chunkserver" }
+moonfs-master = { version = "0.1.0", path = "../moonfs-master" }
