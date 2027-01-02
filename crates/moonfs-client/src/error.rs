@@ -3,10 +3,10 @@ use thiserror::Error;
 
 #[derive(Debug, Error)]
 pub enum ClientError {
-    #[error("failed to read file")]
+    #[error("io error: {0}")]
     Io(#[from] std::io::Error),
 
-    #[error("failure on Master")]
+    #[error("master error: {0:?}")]
     Master(MasterError),
 
     #[error("postcard error")]

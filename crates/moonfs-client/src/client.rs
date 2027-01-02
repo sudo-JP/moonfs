@@ -107,6 +107,7 @@ impl Client {
         Ok(())
     }
 
+    /// Raw bytes read
     pub async fn read(&self, path: PathBuf, offset: u64, len: usize) -> Result<Vec<u8>, ClientError> {
         let mut bytes = Vec::with_capacity(len);
         let mut iter = 0;
@@ -150,5 +151,14 @@ impl Client {
         }
 
         Ok(bytes)
+    }
+
+    pub async fn download(&self, 
+        lookup_path: PathBuf, 
+        dst_path: PathBuf, 
+        offset: u64, 
+        len: usize
+    ) {
+        
     }
 }

@@ -8,8 +8,9 @@ pub struct Chunkserver {
 }
 
 impl Chunkserver {
-    pub fn new(base_dir: PathBuf) -> Self {
-        Self { base_dir }
+    pub async fn new(base_dir: PathBuf) -> io::Result<Self> {
+        fs::create_dir_all(&base_dir).await?;
+        Ok(Self { base_dir })
     }
 
     fn get_path_by_handle(&self, handle: u64) -> PathBuf {
